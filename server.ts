@@ -857,6 +857,10 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
+    // Game-night join card lives at the clean /join URL (share links + og preview).
+    app.get('/join', (req, res) => {
+      res.sendFile(path.join(distPath, 'join.html'));
+    });
     app.get('/*splat', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
