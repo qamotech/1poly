@@ -18,6 +18,12 @@ function iconDecodePlugin() {
           fs.writeFileSync(path.resolve(__dirname, `public/icon-${size}.png`), data);
         }
       }
+      // Game-night join card image (og:image for /join) travels as base64 too.
+      const joinCard = path.resolve(__dirname, 'icons/join-card.png.b64');
+      if (fs.existsSync(joinCard)) {
+        const data = Buffer.from(fs.readFileSync(joinCard, 'utf8').replace(/\s+/g, ''), 'base64');
+        fs.writeFileSync(path.resolve(__dirname, 'public/join-card.png'), data);
+      }
     },
   };
 }
