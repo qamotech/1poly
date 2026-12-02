@@ -363,6 +363,34 @@ export default function App() {
   // Wi-Fi off). A sleeping server keeps navigator.onLine true, so the two
   // states never get confused.
   const appearsOffline = !isConnected && !browserOnline;
+  // Some WebViews keep navigator.onLine true with the radio off (emulators
+  // especially). After a long wait, probe the origin directly: a hard
+  // rejection or 15s of silence means we truly cannot reach the server —
+  // show the stuck card instead of promising a wake-up forever.
+  const [probeFailed, setProbeFailed] = useState(false);
+  useEffect(() => {
+    if (isConnected) {
+      setProbeFailed(false);
+      return;
+    }
+    if (!connectWaitedLong || appearsOffline) return;
+    let cancelled = false;
+    const ctl = new AbortController();
+    const killer = setTimeout(() => ctl.abort(), 15000);
+    fetch('/favicon.svg', { method: 'HEAD', cache: 'no-store', signal: ctl.signal })
+      .then(() => {
+        if (!cancelled) setProbeFailed(false);
+      })
+      .catch(() => {
+        if (!cancelled) setProbeFailed(true);
+      })
+      .finally(() => clearTimeout(killer));
+    return () => {
+      cancelled = true;
+      clearTimeout(killer);
+    };
+  }, [connectWaitedLong, isConnected, appearsOffline]);
+  const showStuckCard = !isConnected && !appearsOffline && probeFailed;
 
   // Warm the Cards chunk into the service-worker cache while we're online,
   // so the offline "play Cards while you wait" escape actually works with
@@ -693,6 +721,37 @@ export default function App() {
               </button>
               <button
                 onClick={() => socket.connect()}
+                className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl font-bold text-sm transition-colors cursor-pointer"
+              >
+                ↻ Retry connection
+              </button>
+            </div>
+          </div>
+        );
+      }
+      if (showStuckCard) {
+        return (
+          <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center gap-5 text-white p-6 text-center">
+            <img src="/icon-512.png" alt="1poly" className="w-16 h-16 rounded-2xl shadow-lg" />
+            <p className="text-xl font-bold">Still can't connect</p>
+            <div className="max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+              <p className="text-sm text-slate-300">
+                Either <strong className="text-white">this device is offline</strong>, or the
+                game server is <strong className="text-white">still waking up</strong>. Check
+                Wi-Fi / mobile data, then retry — or play Cards, which needs no connection.
+              </p>
+              <button
+                onClick={() => setGameMode('deal')}
+                className="w-full py-2.5 bg-blue-700 hover:bg-blue-600 rounded-xl font-bold text-sm transition-colors cursor-pointer"
+              >
+                🃏 Play 1poly Cards (works offline)
+              </button>
+              <button
+                onClick={() => {
+                  setProbeFailed(false);
+                  setConnectWaitedLong(false);
+                  socket.connect();
+                }}
                 className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl font-bold text-sm transition-colors cursor-pointer"
               >
                 ↻ Retry connection
