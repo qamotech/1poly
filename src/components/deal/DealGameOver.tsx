@@ -98,7 +98,7 @@ export const DealGameOver: React.FC<DealGameOverProps> = ({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md">
+    <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-slate-950/90">
       {/* Celebration canvas — above the backdrop and the card, clicks pass through */}
       <canvas
         ref={canvasRef}

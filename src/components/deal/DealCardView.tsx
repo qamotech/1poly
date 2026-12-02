@@ -166,9 +166,15 @@ export const DealCardView: React.FC<DealCardViewProps> = ({
         </div>
       )}
 
-      {/* Floating Action Buttons overlay if requested */}
+      {/* Floating Action Buttons overlay if requested — FLEET-24 #9
+          item 2: real touch targets (py-2 / text-[11px]) and the overlay
+          swallows background taps instead of letting them bubble to the
+          card root, which silently deselected the card. */}
       {showActionButtons && (
-        <div className="absolute inset-0 bg-slate-950/90 backdrop-blur-xs flex flex-col items-center justify-center gap-1.5 p-1 z-30">
+        <div
+          className="absolute inset-0 bg-slate-950/90 flex flex-col items-center justify-center gap-1.5 p-1.5 z-30"
+          onClick={(e) => e.stopPropagation()}
+        >
           {/* Bank button */}
           {card.value > 0 && (
             <button
@@ -176,9 +182,9 @@ export const DealCardView: React.FC<DealCardViewProps> = ({
                 e.stopPropagation();
                 onBank?.();
               }}
-              className="w-full py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] rounded-md transition-colors shadow flex items-center justify-center gap-1 cursor-pointer"
+              className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] rounded-md transition-colors shadow flex items-center justify-center gap-1 cursor-pointer"
             >
-              <DollarSign size={11} /> Bank (${card.value}M)
+              <DollarSign size={13} /> Bank (${card.value}M)
             </button>
           )}
 
@@ -189,9 +195,9 @@ export const DealCardView: React.FC<DealCardViewProps> = ({
                 e.stopPropagation();
                 onPlayProperty?.();
               }}
-              className="w-full py-1 bg-blue-600 hover:bg-blue-500 text-white font-bold text-[10px] rounded-md transition-colors shadow flex items-center justify-center gap-1 cursor-pointer"
+              className="w-full py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] rounded-md transition-colors shadow flex items-center justify-center gap-1 cursor-pointer"
             >
-              <Home size={11} /> Play Property
+              <Home size={13} /> Play Property
             </button>
           )}
 
@@ -202,9 +208,9 @@ export const DealCardView: React.FC<DealCardViewProps> = ({
                 e.stopPropagation();
                 onPlayAction?.();
               }}
-              className="w-full py-1 bg-amber-600 hover:bg-amber-500 text-slate-950 font-black text-[10px] rounded-md transition-colors shadow flex items-center justify-center gap-1 cursor-pointer"
+              className="w-full py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 font-black text-[11px] rounded-md transition-colors shadow flex items-center justify-center gap-1 cursor-pointer"
             >
-              <Zap size={11} /> Play Action
+              <Zap size={13} /> Play Action
             </button>
           )}
         </div>

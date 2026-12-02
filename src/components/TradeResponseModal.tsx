@@ -41,7 +41,7 @@ export const TradeResponseModal: React.FC<TradeResponseModalProps> = ({ gameStat
   };
 
   return (
-    <div id="trade-response-modal-overlay" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div id="trade-response-modal-overlay" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75">
       <motion.div 
         id="trade-response-modal-card"
         initial={{ scale: 0.9, opacity: 0 }}

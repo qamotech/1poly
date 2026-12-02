@@ -491,11 +491,19 @@ async function startServer() {
 
     // -- Turn actions (current player only) ---------------------------------
 
-    socket.on('roll', () => {
+    socket.on('roll', (payload?: { auto?: boolean }) => {
       const c = ctxOf(socket);
       if (!c) return;
       if (!isTurnPlayer(c)) return deny(socket);
+      // FLEET-24 #9 item 1: timer-driven auto-actions are logged AS auto.
+      const actor = c.room.state.players[c.room.state.currentPlayerIndex]?.name;
       c.room.state = rollDice(c.room.state);
+      if (payload?.auto && actor) {
+        c.room.state = {
+          ...c.room.state,
+          logs: [...c.room.state.logs, `⏱ Turn timer expired — ${actor} was auto-rolled.`],
+        };
+      }
       broadcastState(c.room);
       checkAITurn(c.room);
     });
@@ -527,11 +535,19 @@ async function startServer() {
       checkAITurn(c.room);
     });
 
-    socket.on('end_turn', () => {
+    socket.on('end_turn', (payload?: { auto?: boolean }) => {
       const c = ctxOf(socket);
       if (!c) return;
       if (!isTurnPlayer(c)) return deny(socket);
+      // FLEET-24 #9 item 1: timer-driven auto-actions are logged AS auto.
+      const actor = c.room.state.players[c.room.state.currentPlayerIndex]?.name;
       c.room.state = endTurn(c.room.state);
+      if (payload?.auto && actor) {
+        c.room.state = {
+          ...c.room.state,
+          logs: [...c.room.state.logs, `⏱ Turn timer expired — ${actor}'s turn was ended automatically.`],
+        };
+      }
       broadcastState(c.room);
       checkAITurn(c.room);
     });

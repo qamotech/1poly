@@ -70,7 +70,7 @@ export const DealActionModal: React.FC<DealActionModalProps> = ({
     const attacker = gameState.players.find((p) => p.id === pending.sourcePlayerId);
 
     return (
-      <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+      <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85">
         <motion.div
           initial={{ scale: 0.9, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -162,7 +162,7 @@ export const DealActionModal: React.FC<DealActionModalProps> = ({
     const isSufficientPayment = totalSelectedValue >= amountOwed || totalSelectedValue >= totalAssetsInPlay;
 
     return (
-      <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+      <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85">
         <motion.div
           initial={{ scale: 0.9, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -274,7 +274,7 @@ export const DealActionModal: React.FC<DealActionModalProps> = ({
   if (isAwaitingDiscard) {
     const excess = localPlayer.hand.length - 7;
     return (
-      <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+      <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85">
         <motion.div
           initial={{ scale: 0.9, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -329,7 +329,7 @@ export const DealActionModal: React.FC<DealActionModalProps> = ({
       });
 
       return (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85">
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -388,7 +388,7 @@ export const DealActionModal: React.FC<DealActionModalProps> = ({
     // 2. SLY DEAL: Steal single property
     if (card.actionName === DealActionName.SLY_DEAL) {
       return (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85">
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -458,7 +458,7 @@ export const DealActionModal: React.FC<DealActionModalProps> = ({
       });
 
       return (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85">
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -575,7 +575,7 @@ export const DealActionModal: React.FC<DealActionModalProps> = ({
     // 4. DEBT COLLECTOR: Choose target opponent
     if (card.actionName === DealActionName.DEBT_COLLECTOR) {
       return (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85">
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -639,7 +639,7 @@ export const DealActionModal: React.FC<DealActionModalProps> = ({
       });
 
       return (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85">
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -699,7 +699,7 @@ export const DealActionModal: React.FC<DealActionModalProps> = ({
     if (card.type === DealCardType.PROPERTY_WILD) {
       const validColors = card.colors || ALL_PLAYABLE_COLORS;
       return (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85">
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -753,7 +753,7 @@ export const DealActionModal: React.FC<DealActionModalProps> = ({
       const isWildRent = card.colors?.length === ALL_PLAYABLE_COLORS.length;
 
       return (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85">
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}

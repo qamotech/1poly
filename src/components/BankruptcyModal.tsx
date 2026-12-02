@@ -18,7 +18,7 @@ export const BankruptcyModal: React.FC<BankruptcyModalProps> = ({ bankruptcy, on
     <AnimatePresence>
       <div 
         id="bankruptcy-modal-overlay"
-        className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md fx-backdrop-in"
+        className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/85 fx-backdrop-in"
         onClick={onClose}
       >
         <motion.div 

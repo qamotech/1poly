@@ -51,7 +51,8 @@ import { InstallButton } from './components/InstallButton';
 import { HeaderPlayerStatus } from './components/HeaderPlayerStatus';
 import { useGameView } from './context/GameViewContext';
 import { audio, useGameAudio } from './audio';
-import { Building2, Handshake, RotateCcw, Clapperboard, BookOpen, Sparkles } from 'lucide-react';
+import { pushBackHandler, installBackDispatcher } from './back';
+import { Building2, Handshake, RotateCcw, Clapperboard, BookOpen, Sparkles, Music, VolumeX } from 'lucide-react';
 
 const socket = io(); // Connects to the same origin (port 3000)
 
@@ -99,6 +100,20 @@ export default function App() {
   // servers restart and lobbies empty — so its failure stays quiet instead
   // of showing the "Room not found" error meant for hand-typed codes.
   const autoJoinRef = useRef(false);
+  // FLEET-24 #9 item 19: a shared invite link lands on /?code=XXXX — hold
+  // the code until the socket connects, then join that room directly.
+  const pendingJoinCodeRef = useRef<string | null>(null);
+  if (pendingJoinCodeRef.current === null && typeof window !== 'undefined') {
+    try {
+      const code = new URLSearchParams(window.location.search).get('code');
+      if (code && /^[A-Za-z]{4}$/.test(code.trim())) {
+        pendingJoinCodeRef.current = code.trim().toUpperCase();
+        window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      }
+    } catch {
+      // no URL params — nothing to do
+    }
+  }
 
   useEffect(() => {
     if (!toast) return;
@@ -141,6 +156,11 @@ export default function App() {
       if (savedCode) {
         autoJoinRef.current = true;
         socket.emit('join_room', { code: savedCode, token: playerToken });
+      } else if (pendingJoinCodeRef.current) {
+        // Invite-link arrival (item 19): join the shared room outright.
+        autoJoinRef.current = false;
+        socket.emit('join_room', { code: pendingJoinCodeRef.current, token: playerToken });
+        pendingJoinCodeRef.current = null;
       }
       socket.emit('request_state');
     };
@@ -314,6 +334,88 @@ export default function App() {
     return () => clearTimeout(t);
   }, [gameState]);
 
+  // -- Connection honesty (FLEET-24 #9 item 7) ------------------------------
+  // Distinguish "server is waking" from "YOU are offline": track socket
+  // connect errors, the browser's online flag, and how long we've waited.
+  const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [connectWaitedLong, setConnectWaitedLong] = useState(false);
+  useEffect(() => {
+    const onOn = () => setBrowserOnline(true);
+    const onOff = () => setBrowserOnline(false);
+    window.addEventListener('online', onOn);
+    window.addEventListener('offline', onOff);
+    return () => {
+      window.removeEventListener('online', onOn);
+      window.removeEventListener('offline', onOff);
+    };
+  }, []);
+  useEffect(() => {
+    if (isConnected) {
+      setConnectWaitedLong(false);
+      return;
+    }
+    const t = setTimeout(() => setConnectWaitedLong(true), 12000);
+    return () => clearTimeout(t);
+  }, [isConnected]);
+  // Offline = the browser itself reports no connection (airplane mode /
+  // Wi-Fi off). A sleeping server keeps navigator.onLine true, so the two
+  // states never get confused.
+  const appearsOffline = !isConnected && !browserOnline;
+
+  // Warm the Cards chunk into the service-worker cache while we're online,
+  // so the offline "play Cards while you wait" escape actually works with
+  // no connection (a cold chunk fetch offline is what stranded it before).
+  const dealPrefetchedRef = useRef(false);
+  useEffect(() => {
+    if (!isConnected || dealPrefetchedRef.current) return;
+    dealPrefetchedRef.current = true;
+    import('./components/deal/DealGame').catch(() => {
+      dealPrefetchedRef.current = false;
+    });
+  }, [isConnected]);
+
+  // -- Music (FLEET-24 #9 item 21) -------------------------------------------
+  const [musicMuted, setMusicMuted] = useState<boolean>(() => audio.isMusicMuted());
+  useEffect(() => {
+    audio.setMusicMode(gameMode === 'deal' ? 'cards' : 'board');
+  }, [gameMode]);
+  useEffect(() => {
+    // Browsers/WebView only unlock audio on a real gesture — start the
+    // music engine on the first tap anywhere.
+    const kick = () => audio.startMusic();
+    window.addEventListener('pointerdown', kick);
+    return () => window.removeEventListener('pointerdown', kick);
+  }, []);
+  const handleToggleMusic = () => {
+    const next = !musicMuted;
+    setMusicMuted(next);
+    audio.setMusicMuted(next);
+    if (!next) audio.startMusic();
+  };
+
+  // -- Android Back (FLEET-24 #9 item 5) --------------------------------------
+  useEffect(() => {
+    installBackDispatcher();
+  }, []);
+  const anyModalOpen =
+    showRulesModal || isTradeModalOpen || isPropertyModalOpen || showCardModal ||
+    !!activeBankruptcyRecord || showOpeningSequence;
+  useEffect(() => {
+    return pushBackHandler(() => {
+      if (showRulesModal) { setShowRulesModal(false); return 'handled'; }
+      if (isTradeModalOpen) { setIsTradeModalOpen(false); return 'handled'; }
+      if (isPropertyModalOpen) { setIsPropertyModalOpen(false); return 'handled'; }
+      if (showCardModal) { setShowCardModal(false); return 'handled'; }
+      if (activeBankruptcyRecord) { setActiveBankruptcyRecord(null); return 'handled'; }
+      if (showOpeningSequence) { setShowOpeningSequence(false); return 'handled'; }
+      if (gameMode === 'deal') { setGameMode('classic'); return 'handled'; }
+      if (inRoom) return 'confirm';
+      return 'exit';
+    });
+  });
+
   // -- Room actions ----------------------------------------------------------
   const handleCreateRoom = () => {
     setGateError(null);
@@ -421,8 +523,8 @@ export default function App() {
     setShowRulesModal(true);
   };
 
-  const handleRoll = () => {
-    socket.emit('roll');
+  const handleRoll = (auto = false) => {
+    socket.emit('roll', { auto: !!auto });
   };
 
   const handleBuyProperty = () => {
@@ -445,8 +547,8 @@ export default function App() {
     socket.emit('set_game_speed', { speed });
   };
 
-  const handleEndTurn = () => {
-    socket.emit('end_turn');
+  const handleEndTurn = (auto = false) => {
+    socket.emit('end_turn', { auto: !!auto });
   };
 
   const handleProposeTrade = (offer: TradeOffer) => {
@@ -567,8 +669,41 @@ export default function App() {
 
   if (!inRoom) {
     if (!isConnected) {
+      // FLEET-24 #9 item 7: say WHICH problem it is. Offline (this device)
+      // gets an honest offline card; a sleeping server keeps the wake card.
+      // Both offer solo Cards — which runs locally, and whose chunk is
+      // pre-cached while online (see the prefetch effect) so the escape
+      // genuinely works with no connection.
+      if (appearsOffline) {
+        return (
+          <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center gap-5 text-white p-6 text-center">
+            <p className="text-5xl">📴</p>
+            <p className="text-xl font-bold">You're offline</p>
+            <div className="max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+              <p className="text-sm text-slate-300">
+                The board game is live multiplayer, so it needs a connection —
+                but <strong className="text-white">1poly Cards is built into the
+                app</strong> and plays fine with no internet at all.
+              </p>
+              <button
+                onClick={() => setGameMode('deal')}
+                className="w-full py-2.5 bg-blue-700 hover:bg-blue-600 rounded-xl font-bold text-sm transition-colors cursor-pointer"
+              >
+                🃏 Play 1poly Cards (works offline)
+              </button>
+              <button
+                onClick={() => socket.connect()}
+                className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl font-bold text-sm transition-colors cursor-pointer"
+              >
+                ↻ Retry connection
+              </button>
+            </div>
+          </div>
+        );
+      }
       return (
         <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center gap-5 text-white p-6 text-center">
+          <img src="/icon-512.png" alt="1poly" className="w-16 h-16 rounded-2xl shadow-lg" />
           <p className="text-xl animate-pulse">Connecting to server...</p>
           {showWakeHint && (
             <div className="max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
@@ -584,6 +719,14 @@ export default function App() {
               >
                 🃏 Play 1poly Cards while you wait
               </button>
+              {connectWaitedLong && (
+                <button
+                  onClick={() => socket.connect()}
+                  className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl font-bold text-sm transition-colors cursor-pointer"
+                >
+                  ↻ Retry connection
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -675,14 +818,18 @@ export default function App() {
           onAddCpuAndStartDeal={handleAddCpuAndStartDeal}
         />
       ) : (
-        <div className="flex flex-col min-h-screen lg:h-screen max-w-[1600px] mx-auto overflow-hidden">
-          {/* Main Top Header Bar with Mobile View Switcher */}
-          <header className="shrink-0 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2 z-20">
+        <div className="flex flex-col min-h-screen [@media(min-width:900px)_and_(min-height:600px)]:h-screen max-w-[1600px] mx-auto">
+          {/* Main Top Header Bar with Mobile View Switcher.
+              FLEET-24 #9 item 10: two rows on narrow screens — brand/status
+              on row 1, nav + quick actions on row 2 — so nothing collides
+              or clips off-screen; the status card sits at z-0 and the nav
+              layer at z-10, keeping the Board tab tappable mid-animation. */}
+          <header className="shrink-0 bg-slate-900 border-b border-slate-800 px-3 sm:px-6 py-2.5 flex flex-col min-[900px]:flex-row min-[900px]:items-center min-[900px]:justify-between gap-2 z-20 relative">
             {/* Brand & Player Status Info Display */}
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0 relative z-0">
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-xl sm:text-2xl animate-bounce">🏃🏾‍♂️</span>
-                <span className="font-black text-sm sm:text-lg tracking-wider text-yellow-400 uppercase hidden xs:inline">
+                <img src="/icon-512.png" alt="1poly logo" className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg shadow-md" />
+                <span className="font-black text-sm sm:text-lg tracking-wider text-yellow-400 uppercase">
                   1poly
                 </span>
               </div>
@@ -708,23 +855,35 @@ export default function App() {
             </div>
 
             {/* View Switcher & Header Controls */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 relative z-10 min-w-0">
               {/* Persistent Tab-Based Navigation (Visible on mobile & tablet, hidden on desktop) */}
               <ViewNavigationTabs
                 activeView={activeView}
                 onViewChange={setActiveView}
                 gameState={gameState}
                 variant="header"
-                className="flex lg:hidden"
+                className="flex min-[900px]:hidden shrink-0"
               />
 
-              {/* Quick Actions (Rules / Deal Switcher / Portfolio / Trade / Reset) */}
-              <div className="flex items-center gap-1">
+              {/* Quick Actions (Rules / Deal Switcher / Portfolio / Trade / Reset) —
+                  scrollable strip on narrow screens instead of clipping off-edge */}
+              <div className="flex items-center gap-1 overflow-x-auto custom-scrollbar min-w-0">
+                {/* Music toggle (FLEET-24 #9 item 21) */}
+                <button
+                  id="header-music-btn"
+                  onClick={handleToggleMusic}
+                  className="shrink-0 p-2 sm:px-2.5 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl border border-slate-700/80 text-xs font-bold flex items-center gap-1 transition-colors shadow-sm cursor-pointer"
+                  title={musicMuted ? 'Turn background music on' : 'Turn background music off'}
+                >
+                  {musicMuted ? <VolumeX size={15} /> : <Music size={15} className="text-emerald-400" />}
+                  <span className="hidden xl:inline">Music</span>
+                </button>
+
                 {/* Official Rules Modal Button */}
                 <button
                   id="header-rules-btn"
                   onClick={() => handleOpenRules('classic')}
-                  className="p-2 sm:px-2.5 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-blue-400 hover:text-blue-300 rounded-xl border border-slate-700/80 text-xs font-bold flex items-center gap-1 transition-colors shadow-sm cursor-pointer"
+                  className="shrink-0 p-2 sm:px-2.5 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-blue-400 hover:text-blue-300 rounded-xl border border-slate-700/80 text-xs font-bold flex items-center gap-1 transition-colors shadow-sm cursor-pointer"
                   title="View Official Rules & Guides"
                 >
                   <BookOpen size={15} />
@@ -735,7 +894,7 @@ export default function App() {
                 <button
                   id="header-deal-btn"
                   onClick={() => handleStartDealGame()}
-                  className="p-2 sm:px-2.5 sm:py-1.5 bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-600 hover:to-indigo-600 text-white rounded-xl border border-blue-500/60 text-xs font-bold flex items-center gap-1 transition-all shadow-sm cursor-pointer"
+                  className="shrink-0 p-2 sm:px-2.5 sm:py-1.5 bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-600 hover:to-indigo-600 text-white rounded-xl border border-blue-500/60 text-xs font-bold flex items-center gap-1 transition-all shadow-sm cursor-pointer"
                   title="Switch to 1poly Cards (Fast 15-Min Card Game)"
                 >
                   <Sparkles size={15} className="text-amber-300" />
@@ -749,7 +908,7 @@ export default function App() {
                       audio.playUiClick();
                       setIsPropertyModalOpen(true);
                     }}
-                    className="p-2 sm:px-3 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-xl border border-slate-700/80 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+                    className="shrink-0 p-2 sm:px-3 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-xl border border-slate-700/80 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
                     title="Open Property & Bank Manager"
                   >
                     <Building2 size={15} className="text-emerald-400" />
@@ -764,7 +923,7 @@ export default function App() {
                       audio.playUiClick();
                       setIsTradeModalOpen(true);
                     }}
-                    className="p-2 sm:px-3 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-xl border border-slate-700/80 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+                    className="shrink-0 p-2 sm:px-3 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-xl border border-slate-700/80 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
                     title="Propose Trade"
                   >
                     <Handshake size={15} className="text-purple-400" />
@@ -778,7 +937,7 @@ export default function App() {
                     audio.playUiClick();
                     setShowOpeningSequence(true);
                   }}
-                  className="p-2 sm:px-2.5 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-amber-200 rounded-xl border border-slate-700/80 text-xs font-bold flex items-center gap-1 transition-colors shadow-sm cursor-pointer"
+                  className="shrink-0 p-2 sm:px-2.5 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-amber-200 rounded-xl border border-slate-700/80 text-xs font-bold flex items-center gap-1 transition-colors shadow-sm cursor-pointer"
                   title="Replay Opening Sequence"
                 >
                   <Clapperboard size={15} />
@@ -794,7 +953,7 @@ export default function App() {
                         handleRestart();
                       }
                     }}
-                    className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-red-400 rounded-xl border border-slate-700/80 text-xs transition-colors cursor-pointer"
+                    className="shrink-0 p-2 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-red-400 rounded-xl border border-slate-700/80 text-xs transition-colors cursor-pointer"
                     title="Reset Game & Return to Lobby"
                   >
                     <RotateCcw size={15} />
@@ -804,10 +963,13 @@ export default function App() {
             </div>
           </header>
 
-          {/* Main Layout Area */}
-          <div className="flex-1 flex flex-col lg:flex-row p-1 sm:p-4 gap-2 sm:gap-4 overflow-y-auto lg:overflow-hidden relative pb-16 lg:pb-0">
+          {/* Main Layout Area — FLEET-24 #9 item 4: the side-by-side layout
+              now engages at 900px width (landscape phones/tablets included)
+              instead of 1024px, so landscape no longer collapses into a
+              left column with a black right half. */}
+          <div className="flex-1 flex flex-col min-[900px]:flex-row p-1 sm:p-4 gap-2 sm:gap-4 overflow-y-auto [@media(min-width:900px)_and_(min-height:600px)]:overflow-hidden relative pb-16 min-[900px]:pb-0">
             {/* Main Board Area (Visible on desktop OR when activeView === 'board') */}
-            <motion.div 
+            <motion.div
               id="view-panel-board"
               role="tabpanel"
               aria-labelledby="header-nav-tab-board"
@@ -816,13 +978,13 @@ export default function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.995 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className={`w-full lg:flex-1 items-center justify-center p-0 sm:p-4 bg-slate-900 sm:rounded-3xl border-0 sm:border border-slate-800 sm:shadow-2xl relative ${
-                activeView === 'board' ? 'flex' : 'hidden lg:flex'
+              className={`w-full min-[900px]:flex-1 flex-col items-center justify-center p-0 sm:p-4 bg-slate-900 sm:rounded-3xl border-0 sm:border border-slate-800 sm:shadow-2xl relative ${
+                activeView === 'board' ? 'flex' : 'hidden min-[900px]:flex'
               }`}
             >
-              <Board 
-                gameState={gameState} 
-                onRoll={handleRoll} 
+              <Board
+                gameState={gameState}
+                onRoll={handleRoll}
                 onEndTurn={handleEndTurn}
                 onPayBail={() => currentPlayer && handlePayBail(currentPlayer.id)}
                 onUseJailCard={() => currentPlayer && handleUseJailCard(currentPlayer.id)}
@@ -832,10 +994,55 @@ export default function App() {
                 onOpenPropertyModal={() => setIsPropertyModalOpen(true)}
                 isCpuTurn={controlsLocked}
               />
+              {/* Turn dock (FLEET-24 #9 item 6): on phones the board is
+                  width-bound, leaving dead space below it — the primary
+                  turn actions live there instead of wasting the screen. */}
+              {currentPlayer && (
+                <div className="min-[900px]:hidden w-full max-w-[800px] mt-2 bg-slate-900 border border-slate-700 rounded-2xl px-3 py-2.5 flex items-center gap-3 shadow-xl">
+                  <span className="text-2xl shrink-0">{currentPlayer.token}</span>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-white truncate">
+                      {currentPlayer.name}
+                      {isMyTurn ? <span className="text-emerald-300"> — your turn</span> : null}
+                    </p>
+                    <p className="text-[11px] text-emerald-400 font-mono font-bold">
+                      ${currentPlayer.money} cash · {currentPlayer.properties.length} props
+                    </p>
+                  </div>
+                  {gameState.houseRules.freeParkingJackpot && gameState.pot > 0 && (
+                    <span className="shrink-0 text-[10px] font-bold text-yellow-300 bg-yellow-950/60 border border-yellow-700/50 rounded-lg px-2 py-1">
+                      🚗 Pot ${gameState.pot}
+                    </span>
+                  )}
+                  {(gameState.phase === GamePhase.TURN_START || gameState.phase === GamePhase.POST_ROLL) && (
+                    <button
+                      onClick={() => {
+                        const rollAgain =
+                          gameState.phase === GamePhase.POST_ROLL &&
+                          !currentPlayer.inJail &&
+                          gameState.doublesRolledCount > 0 &&
+                          gameState.doublesRolledCount < 3 &&
+                          gameState.lastDiceRoll !== null &&
+                          gameState.lastDiceRoll[0] === gameState.lastDiceRoll[1];
+                        if (gameState.phase === GamePhase.TURN_START || rollAgain) handleRoll();
+                        else handleEndTurn();
+                      }}
+                      disabled={controlsLocked}
+                      className={`shrink-0 px-4 py-2.5 rounded-xl font-black text-sm shadow transition-all ${
+                        controlsLocked
+                          ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
+                          : 'fx-neon-btn cursor-pointer active:scale-95'
+                      }`}
+                    >
+                      {gameState.phase === GamePhase.TURN_START ? '🎲 Roll Dice' : 'End Turn'}
+                    </button>
+                  )}
+                </div>
+              )}
             </motion.div>
 
             {/* Sidebar HUD (Visible on desktop OR when activeView === 'hud') */}
-            <motion.div 
+            <motion.div
               id="view-panel-hud"
               role="tabpanel"
               aria-labelledby="header-nav-tab-hud"
@@ -844,14 +1051,14 @@ export default function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.995 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className={`w-full lg:w-[400px] flex-col gap-4 pb-8 lg:pb-0 shrink-0 lg:overflow-y-auto lg:pr-2 ${
-                activeView === 'hud' ? 'flex' : 'hidden lg:flex'
+              className={`w-full min-[900px]:w-[400px] flex-col gap-4 pb-8 min-[900px]:pb-0 shrink-0 min-[900px]:overflow-y-auto min-[900px]:pr-2 ${
+                activeView === 'hud' ? 'flex' : 'hidden min-[900px]:flex'
               }`}
             >
-              <HUD 
-                gameState={gameState} 
-                onRoll={handleRoll} 
-                onEndTurn={handleEndTurn} 
+              <HUD
+                gameState={gameState}
+                onRoll={handleRoll}
+                onEndTurn={handleEndTurn}
                 onPayBail={() => currentPlayer && handlePayBail(currentPlayer.id)}
                 onUseJailCard={() => currentPlayer && handleUseJailCard(currentPlayer.id)}
                 onBuyProperty={handleBuyProperty}
@@ -862,6 +1069,12 @@ export default function App() {
                 onRemovePlayer={handleRemovePlayer}
                 onViewBankruptcySummary={(record) => setActiveBankruptcyRecord(record)}
                 isCpuTurn={controlsLocked}
+                timerPaused={
+                  anyModalOpen ||
+                  gameState.phase === GamePhase.AUCTION ||
+                  gameState.phase === GamePhase.TRADING ||
+                  gameState.phase === GamePhase.DEAL_ACTION
+                }
               />
             </motion.div>
           </div>

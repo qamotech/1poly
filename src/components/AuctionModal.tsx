@@ -42,7 +42,7 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
   const hasPassed = currentHuman && auction.passedBidderIds.includes(currentHuman.id);
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md fx-backdrop-in">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/80 fx-backdrop-in">
       <motion.div 
         initial={{ scale: 0.9, opacity: 0, y: 20 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}

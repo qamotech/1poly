@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { GameState, GamePhase, BankruptcyRecord, GameSpeed } from '../types';
+import { GameState, GamePhase, BankruptcyRecord, GameSpeed, SpaceType } from '../types';
 import { audio } from '../audio';
 import { AnimatedMoney, CoinBurst } from './Fx';
 import { SPACES } from '../engine/board';
@@ -25,8 +25,8 @@ const getLogStyle = (log: string) => {
 
 interface HUDProps {
   gameState: GameState;
-  onRoll: () => void;
-  onEndTurn: () => void;
+  onRoll: (auto?: boolean) => void;
+  onEndTurn: (auto?: boolean) => void;
   onPayBail?: () => void;
   onUseJailCard?: () => void;
   onBuyProperty: () => void;
@@ -37,12 +37,15 @@ interface HUDProps {
   onRemovePlayer?: (playerId: string) => void;
   onViewBankruptcySummary?: (record: BankruptcyRecord) => void;
   isCpuTurn: boolean;
+  // FLEET-24 #9 item 1: true while any modal/decision surface is open in
+  // App — the anti-AFK timer never runs against an open decision.
+  timerPaused?: boolean;
 }
 
-export const HUD: React.FC<HUDProps> = ({ 
-  gameState, 
-  onRoll, 
-  onEndTurn, 
+export const HUD: React.FC<HUDProps> = ({
+  gameState,
+  onRoll,
+  onEndTurn,
   onPayBail,
   onUseJailCard,
   onOpenPropertyModal,
@@ -50,38 +53,63 @@ export const HUD: React.FC<HUDProps> = ({
   onSetGameSpeed,
   onRemovePlayer,
   onViewBankruptcySummary,
-  isCpuTurn 
+  isCpuTurn,
+  timerPaused = false
 }) => {
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
   const [forfeitTarget, setForfeitTarget] = useState<typeof gameState.players[0] | null>(null);
-  
-  // Turn Timer Logic
-  const TURN_TIME_LIMIT = 15;
-  const [timeLeft, setTimeLeft] = useState(TURN_TIME_LIMIT);
-  
-  useEffect(() => {
-    if (timeLeft <= 5 && timeLeft > 0 && !isCpuTurn && gameState.phase === GamePhase.TURN_START) {
-      audio.playUiClick(); // Ticking sound
-    }
-  }, [timeLeft, isCpuTurn, gameState.phase]);
+
+  // -- Anti-AFK turn timer (FLEET-24 #9 item 1) ----------------------------
+  // House rule, OFF by default (turnTimerSeconds = 0): a human turn is
+  // never auto-played unless the host opted in at 60s+. When on, the timer
+  // pauses whenever a decision prompt is open (buy/decline, jail bail/card,
+  // or any App modal via the timerPaused prop) and expiry actions are sent
+  // flagged auto so the server logs them as auto-actions.
+  const TURN_TIME_LIMIT = gameState.houseRules?.turnTimerSeconds ?? 0;
+  const [timeLeft, setTimeLeft] = useState(0);
+
+  const currentSpace = currentPlayer ? SPACES[currentPlayer.position] : null;
+  const currentPropState = currentSpace ? gameState.propertyStates[currentSpace.id] : null;
+  const buyDecisionOpen =
+    gameState.phase === GamePhase.POST_ROLL &&
+    !!currentSpace &&
+    (currentSpace.type === SpaceType.PROPERTY || currentSpace.type === SpaceType.RAILROAD || currentSpace.type === SpaceType.UTILITY) &&
+    !!currentPropState &&
+    !currentPropState.ownerId &&
+    currentSpace.price !== undefined;
+  const jailDecisionOpen = !!currentPlayer?.inJail && gameState.phase === GamePhase.TURN_START;
+  const timerRunning =
+    TURN_TIME_LIMIT > 0 &&
+    !isCpuTurn &&
+    !timerPaused &&
+    !buyDecisionOpen &&
+    !jailDecisionOpen &&
+    (gameState.phase === GamePhase.TURN_START || gameState.phase === GamePhase.POST_ROLL);
 
   useEffect(() => {
-    // Reset timer when it becomes a human's turn or their phase changes
-    if (!isCpuTurn && (gameState.phase === GamePhase.TURN_START || gameState.phase === GamePhase.POST_ROLL)) {
+    if (timeLeft <= 5 && timeLeft > 0 && timerRunning) {
+      audio.playUiClick(); // Ticking sound
+    }
+  }, [timeLeft, timerRunning]);
+
+  useEffect(() => {
+    // Reset the clock when it becomes a human's turn or their phase changes
+    if (TURN_TIME_LIMIT > 0 && !isCpuTurn && (gameState.phase === GamePhase.TURN_START || gameState.phase === GamePhase.POST_ROLL)) {
       setTimeLeft(TURN_TIME_LIMIT);
     } else {
       setTimeLeft(0);
     }
-  }, [gameState.currentPlayerIndex, gameState.phase, isCpuTurn]);
+  }, [gameState.currentPlayerIndex, gameState.phase, isCpuTurn, TURN_TIME_LIMIT]);
 
   useEffect(() => {
-    if (isCpuTurn || timeLeft <= 0) return;
+    if (!timerRunning || timeLeft <= 0) return;
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
-          // Time's up! Auto-force the required action
-          const hasDoublesRollAgain = 
+          // Time's up! Auto-force the required action — flagged auto so it
+          // is logged as an auto-action, never mistaken for the player.
+          const hasDoublesRollAgain =
             gameState.phase === GamePhase.POST_ROLL &&
             !currentPlayer?.inJail &&
             !currentPlayer?.isBankrupt &&
@@ -91,9 +119,9 @@ export const HUD: React.FC<HUDProps> = ({
             gameState.lastDiceRoll[0] === gameState.lastDiceRoll[1];
 
           if (gameState.phase === GamePhase.TURN_START || hasDoublesRollAgain) {
-            onRoll();
+            onRoll(true);
           } else if (gameState.phase === GamePhase.POST_ROLL) {
-            onEndTurn();
+            onEndTurn(true);
           }
           return 0;
         }
@@ -102,9 +130,9 @@ export const HUD: React.FC<HUDProps> = ({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [isCpuTurn, timeLeft, gameState.phase, gameState.doublesRolledCount, gameState.lastDiceRoll, currentPlayer?.inJail, currentPlayer?.isBankrupt, onRoll, onEndTurn]);
+  }, [timerRunning, timeLeft, gameState.phase, gameState.doublesRolledCount, gameState.lastDiceRoll, currentPlayer?.inJail, currentPlayer?.isBankrupt, onRoll, onEndTurn]);
 
-  const progressPercent = (timeLeft / TURN_TIME_LIMIT) * 100;
+  const progressPercent = TURN_TIME_LIMIT > 0 ? (timeLeft / TURN_TIME_LIMIT) * 100 : 0;
 
   return (
     <div className="flex flex-col gap-3 h-full">
@@ -163,9 +191,9 @@ export const HUD: React.FC<HUDProps> = ({
           <div className="flex justify-between items-center mb-1">
             <h3 className="text-slate-400 text-[11px] font-bold uppercase tracking-wider fx-turn-heading">Current Turn</h3>
             <div className="flex items-center gap-2">
-              {!isCpuTurn && timeLeft > 0 && (
-                <span className={`text-xs font-bold font-mono fx-timer-glow ${timeLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-slate-400'}`}>
-                  {timeLeft}s
+              {TURN_TIME_LIMIT > 0 && !isCpuTurn && timeLeft > 0 && (
+                <span className={`text-xs font-bold font-mono fx-timer-glow ${timeLeft <= 5 && timerRunning ? 'text-red-400 animate-pulse' : 'text-slate-400'}`}>
+                  ⏱ {timeLeft}s{!timerRunning ? ' ⏸' : ''}
                 </span>
               )}
               {onRestartGame && (
@@ -231,10 +259,10 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
           )}
 
-          {/* Turn Timer Progress Bar */}
-          {!isCpuTurn && (
+          {/* Turn Timer Progress Bar (only when the host enabled the timer rule) */}
+          {TURN_TIME_LIMIT > 0 && !isCpuTurn && (
             <div className="w-full bg-slate-700 h-1 mt-2.5 rounded-full overflow-hidden">
-              <motion.div 
+              <motion.div
                 className={`h-full ${timeLeft <= 5 ? 'bg-red-500' : 'bg-blue-500'}`}
                 initial={{ width: '100%' }}
                 animate={{ width: `${progressPercent}%` }}
@@ -258,7 +286,7 @@ export const HUD: React.FC<HUDProps> = ({
 
         {/* R3-23 — live standings ranked by net worth (cash + property + houses) */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
-          <span className="text-[9px] font-black uppercase tracking-wider text-amber-300/90 shrink-0 fx-standings-glow">🏆 Standings</span>
+          <span className="text-[9px] font-black uppercase tracking-wider text-amber-300/90 shrink-0 fx-standings-glow">🏆 Standings · Net worth</span>
           {[...gameState.players]
             .map((p) => {
               const worth = p.money + p.properties.reduce((sum, pid) => {
@@ -283,6 +311,17 @@ export const HUD: React.FC<HUDProps> = ({
               </span>
             ))}
         </div>
+
+        {/* FLEET-24 #9 item 17: when the Free Parking Jackpot rule is on,
+            the pot total is always visible in the HUD (not just on landing). */}
+        {gameState.houseRules?.freeParkingJackpot && (
+          <div className="flex items-center gap-1.5 text-[10px] font-bold text-yellow-200 bg-yellow-950/50 border border-yellow-700/50 rounded-lg px-2 py-1">
+            <span>🚗</span>
+            <span>Free Parking Pot:</span>
+            <span className="font-mono text-yellow-300">${gameState.pot}</span>
+            <span className="text-yellow-500/80 font-medium">— winner takes it on Free Parking</span>
+          </div>
+        )}
 
         <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1 custom-scrollbar">
           {gameState.players.map((p, idx) => {
@@ -412,7 +451,7 @@ export const HUD: React.FC<HUDProps> = ({
       {/* Forfeit Confirmation Modal */}
       <AnimatePresence>
         {forfeitTarget && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
             <motion.div
               initial={{ opacity: 0, scale: 0.9, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -467,7 +506,7 @@ export const HUD: React.FC<HUDProps> = ({
         {/* Scroll mask for smooth top fade out */}
         <div className="absolute top-[38px] left-0 right-0 h-5 bg-gradient-to-b from-slate-900/80 to-transparent z-10 pointer-events-none" />
         
-        <div className="overflow-y-auto flex-1 space-y-2 flex flex-col pr-2 pb-2 custom-scrollbar">
+        <div className="overflow-y-auto flex-1 space-y-2 flex flex-col pr-2 pb-2 custom-scrollbar select-none">
           {[...gameState.logs].reverse().map((log, id) => {
             const style = getLogStyle(log);
             return (

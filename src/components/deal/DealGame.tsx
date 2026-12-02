@@ -135,6 +135,39 @@ export const DealGame: React.FC<DealGameProps> = ({
   };
   const [screenFlash, setScreenFlash] = useState(false);
 
+  // FLEET-24 #9 item 2 — a rejected move must SAY why. The engine returns
+  // the untouched state for illegal moves; solo handlers used to apply
+  // that silently, so a tap on Bank looked completely dead.
+  const [dealToast, setDealToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showDealToast = (msg: string) => {
+    setDealToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setDealToast(null), 2600);
+  };
+  const rejectionReason = (cardId?: string): string => {
+    if (currentPlayer?.id !== localPlayer?.id) return "⏳ Wait for your turn.";
+    if (gameState.playsRemaining <= 0) return "🚫 No plays left — end your turn.";
+    if (cardId) {
+      const c = localPlayer.hand.find((h) => h.id === cardId);
+      if (c && c.value <= 0) return "🚫 That card has no bank value.";
+    }
+    return "🚫 That move isn't legal right now.";
+  };
+  // Solo only: run an engine move; true when it actually changed the game.
+  const applySoloMove = (
+    fn: (s: DealGameState) => DealGameState,
+    cardId?: string
+  ): boolean => {
+    const next = fn(localState);
+    if (next === localState) {
+      showDealToast(rejectionReason(cardId));
+      return false;
+    }
+    setLocalState(next);
+    return true;
+  };
+
   // Wildcard reassignment modal state
   const [wildcardToMove, setWildcardToMove] = useState<{ card: DealCard; fromColor: DealColor } | null>(null);
 
@@ -249,9 +282,14 @@ export const DealGame: React.FC<DealGameProps> = ({
   // Handlers for Human Player — solo applies the engine locally; remote
   // sends the same move to the server, which referees and broadcasts back.
   const handleBankCard = (cardId: string) => {
-    audio.playBuy();
-    if (remote) remote.onAction({ type: 'bank', cardId });
-    else setGameState((prev) => playCardToBank(prev, cardId));
+    if (remote) {
+      audio.playBuy();
+      remote.onAction({ type: 'bank', cardId });
+    } else if (applySoloMove((prev) => playCardToBank(prev, cardId), cardId)) {
+      audio.playBuy();
+    } else {
+      return; // rejected — toast explains; keep the card selected to retry
+    }
     setSelectedHandCardId(null);
   };
 
@@ -268,7 +306,7 @@ export const DealGame: React.FC<DealGameProps> = ({
 
     audio.playUiClick();
     if (remote) remote.onAction({ type: 'property', cardId: card.id, targetColor });
-    else setGameState((prev) => playCardToProperty(prev, card.id, targetColor));
+    else if (!applySoloMove((prev) => playCardToProperty(prev, card.id, targetColor), card.id)) return;
     setSelectedHandCardId(null);
   };
 
@@ -288,7 +326,7 @@ export const DealGame: React.FC<DealGameProps> = ({
     } else {
       // Pass Go, Birthday, etc.
       if (remote) remote.onAction({ type: 'action', cardId: card.id });
-      else setGameState((prev) => playActionCard(prev, card.id));
+      else if (!applySoloMove((prev) => playActionCard(prev, card.id), card.id)) return;
       setSelectedHandCardId(null);
     }
   };
@@ -306,11 +344,11 @@ export const DealGame: React.FC<DealGameProps> = ({
     if (card.type === DealCardType.PROPERTY || card.type === DealCardType.PROPERTY_WILD || card.type === DealCardType.BUILDING) {
       audio.playUiClick();
       if (remote) remote.onAction({ type: 'property', cardId: card.id, targetColor: payload.targetColor });
-      else setGameState((prev) => playCardToProperty(prev, card.id, payload.targetColor));
+      else if (!applySoloMove((prev) => playCardToProperty(prev, card.id, payload.targetColor), card.id)) return;
     } else {
       audio.playDice();
       if (remote) remote.onAction({ type: 'action', cardId: card.id, payload });
-      else setGameState((prev) => playActionCard(prev, card.id, payload));
+      else if (!applySoloMove((prev) => playActionCard(prev, card.id, payload), card.id)) return;
     }
     setPendingCardForActionModal(null);
   };
@@ -325,10 +363,12 @@ export const DealGame: React.FC<DealGameProps> = ({
         fromColor: wildcardToMove.fromColor,
         toColor,
       });
-    } else {
-      setGameState((prev) =>
+    } else if (
+      !applySoloMove((prev) =>
         moveWildcard(prev, wildcardToMove.card.id, wildcardToMove.fromColor, toColor)
-      );
+      )
+    ) {
+      return;
     }
     setWildcardToMove(null);
   };
@@ -387,7 +427,7 @@ export const DealGame: React.FC<DealGameProps> = ({
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse fx-turn-dot" />
                   <span className="text-xs fx-turn-token">{currentPlayer.token}</span>
                   <strong className="text-emerald-200 font-bold fx-turn-name">{currentPlayer.name}</strong>
-                  <span className="text-[10px] font-mono text-emerald-400 font-bold fx-turn-bank">${currentPlayer.bankValue}M</span>
+                  <span className="text-[10px] font-mono text-emerald-400 font-bold fx-turn-bank">${currentPlayer.bank.reduce((sum, c) => sum + c.value, 0)}M</span>
                 </div>
               </div>
             </div>
@@ -515,7 +555,10 @@ export const DealGame: React.FC<DealGameProps> = ({
       {/* Main Playing Arena — the middle region scrolls internally only when it
           truly can't fit; the hand dock at the bottom never scrolls away */}
       <main className="flex-1 min-h-0 w-full max-w-7xl mx-auto flex flex-col gap-2 p-2 sm:p-4">
-        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-2 pr-0.5">
+        {/* FLEET-24 #9 item 15: justify-between spreads opponents / table /
+            your sets across the available height instead of stacking them
+            at the top over a ~25% dead band above the hand dock. */}
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col justify-between gap-2 pr-0.5">
         {/* Opponents Area (Top Row) */}
         <section className="flex flex-col gap-2">
           {gameState.players
@@ -604,8 +647,8 @@ export const DealGame: React.FC<DealGameProps> = ({
                           }`}
                           style={{ boxShadow: `0 0 ${set.isComplete ? 14 : 9}px ${config.hex}${set.isComplete ? 'aa' : '55'}` }}
                         >
-                          <span className="text-[9px] font-black uppercase text-white truncate max-w-full">
-                            {config.name.slice(0, 5)}
+                          <span className="text-[8.5px] font-black uppercase text-white leading-tight text-center">
+                            {config.name}
                           </span>
                           <span className="text-[10px] font-bold text-slate-200">
                             {set.cards.length}/{config.requiredCount}
@@ -766,7 +809,7 @@ export const DealGame: React.FC<DealGameProps> = ({
                     style={hasCards ? { boxShadow: `0 0 ${set.isComplete ? 15 : 9}px ${config.hex}${set.isComplete ? 'aa' : '55'}` } : undefined}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className={`text-[10px] font-black uppercase truncate fx-set-name ${config.textClass}`}>
+                      <span className={`text-[10px] font-black uppercase leading-tight fx-set-name ${config.textClass}`}>
                         {config.name}
                       </span>
                       <span className="text-[10px] font-bold text-white font-mono fx-set-count">
@@ -941,7 +984,7 @@ export const DealGame: React.FC<DealGameProps> = ({
       {/* Activity Logs Slide-over Drawer */}
       <AnimatePresence>
         {showLogsDrawer && (
-          <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex justify-end bg-black/60">
             <motion.div
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
@@ -991,14 +1034,22 @@ export const DealGame: React.FC<DealGameProps> = ({
             else setGameState((prev) => respondWithJustSayNo(prev, localPlayer.id, useNo));
           }}
           onPayDebt={(bankIds, propCards) => {
-            audio.playBuy();
-            if (remote) remote.onAction({ type: 'pay_debt', bankCardIds: bankIds, propertyCards: propCards });
-            else setGameState((prev) => payDebtWithCards(prev, localPlayer.id, bankIds, propCards));
+            if (remote) {
+              audio.playBuy();
+              remote.onAction({ type: 'pay_debt', bankCardIds: bankIds, propertyCards: propCards });
+            } else if (
+              applySoloMove((prev) => payDebtWithCards(prev, localPlayer.id, bankIds, propCards))
+            ) {
+              audio.playBuy();
+            }
           }}
           onDiscard={(cardId) => {
-            audio.playUiClick();
-            if (remote) remote.onAction({ type: 'discard', cardId });
-            else setGameState((prev) => discardCardFromHand(prev, cardId));
+            if (remote) {
+              audio.playUiClick();
+              remote.onAction({ type: 'discard', cardId });
+            } else if (applySoloMove((prev) => discardCardFromHand(prev, cardId), cardId)) {
+              audio.playUiClick();
+            }
           }}
           onSelectActionTargets={handleActionModalTargets}
         />
@@ -1006,7 +1057,7 @@ export const DealGame: React.FC<DealGameProps> = ({
 
       {/* Reassign Wildcard Color Modal */}
       {wildcardToMove && (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/85">
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -1049,6 +1100,20 @@ export const DealGame: React.FC<DealGameProps> = ({
           </motion.div>
         </div>
       )}
+
+      {/* Rejection toast (item 2) — a move that can't happen says why */}
+      <AnimatePresence>
+        {dealToast && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[400] bg-red-950/95 border border-red-500 text-red-100 text-sm font-bold px-4 py-2.5 rounded-2xl shadow-2xl pointer-events-none whitespace-nowrap"
+          >
+            {dealToast}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Game Over Screen */}
       {gameState.phase === DealGamePhase.GAME_OVER && (

@@ -163,6 +163,13 @@ export interface HouseRules {
   mercyRule: boolean;
   rentControl: boolean;
   forcedJailBail: boolean;
+  // FLEET-24 #9 item 22: Monopoly-Deal mechanic cards (steal / forced trade /
+  // double rent) inside the Classic Chance + Community Chest decks.
+  dealCardsInDecks: boolean;
+  // FLEET-24 #9 item 1: anti-AFK turn timer for human players, in seconds.
+  // 0 = OFF (default — a human turn is never auto-played). When > 0 the
+  // timer pauses during any decision prompt and auto-actions are logged.
+  turnTimerSeconds: number;
 }
 
 export interface BankruptcyRecord {

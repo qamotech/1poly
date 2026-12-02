@@ -146,7 +146,7 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({ winner, onRestar
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.8 }}
-        className="absolute inset-0 bg-slate-950/85 backdrop-blur-md"
+        className="absolute inset-0 bg-slate-950/85"
       />
       
       {/* Sunburst rotating luxury background */}

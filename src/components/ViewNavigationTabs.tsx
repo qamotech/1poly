@@ -77,7 +77,7 @@ export const ViewNavigationTabs: React.FC<ViewNavigationTabsProps> = ({
     return (
       <div
         id="persistent-mobile-nav-bar"
-        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-40 lg:hidden w-[92%] max-w-sm ${className}`}
+        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-40 min-[900px]:hidden w-[92%] max-w-sm ${className}`}
       >
         <div
           role="tablist"

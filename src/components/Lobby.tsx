@@ -4,6 +4,7 @@ import { GameState, PlayerType, HouseRules } from '../types';
 import { GAME_TOKENS } from '../engine/board';
 import { User, Bot, Play, Users, PlusCircle, Zap, Trash2, Edit2, Check, X, Sparkles, BookOpen, Layers } from 'lucide-react';
 import { audio } from '../audio';
+import { bridgeShareText } from '../back';
 
 const TOKENS = GAME_TOKENS;
 
@@ -25,7 +26,7 @@ const PRESET_NAMES = [
   "Baltic Ave", "Mediterranean Ave", "Reading Railroad", "Pennsylvania Railroad"
 ];
 
-const RULE_DESCRIPTIONS: Record<keyof HouseRules, string> = {
+const RULE_DESCRIPTIONS: Partial<Record<keyof HouseRules, string>> = {
   freeParkingJackpot: "Taxes and fees go to a pot awarded on Free Parking.",
   doubleGo: "Landing EXACTLY on GO pays $400 instead of $200.",
   noRentInJail: "Players cannot collect rent while in Jail.",
@@ -38,10 +39,11 @@ const RULE_DESCRIPTIONS: Record<keyof HouseRules, string> = {
   wealthTax: "Income Tax charges 10% of total wealth instead of $200 flat.",
   mercyRule: "Game instantly ends if a player reaches $5000 cash.",
   rentControl: "Maximum rent is capped at $1000 globally.",
-  forcedJailBail: "Players must pay $50 to exit Jail immediately on their first turn."
+  forcedJailBail: "Players must pay $50 to exit Jail immediately on their first turn.",
+  dealCardsInDecks: "Monopoly-Deal cards (Deal Breaker, Sly Deal, Forced Deal, Double Rent) hide inside the Classic Chance & Community Chest decks."
 };
 
-const RULE_LABELS: Record<keyof HouseRules, string> = {
+const RULE_LABELS: Partial<Record<keyof HouseRules, string>> = {
   freeParkingJackpot: "Free Parking Jackpot",
   doubleGo: "Double GO ($400)",
   noRentInJail: "No Rent In Jail",
@@ -54,7 +56,8 @@ const RULE_LABELS: Record<keyof HouseRules, string> = {
   wealthTax: "True Wealth Tax",
   mercyRule: "Mercy Rule ($5000 Win)",
   rentControl: "Rent Control ($1000 Cap)",
-  forcedJailBail: "Forced Jail Bail ($50)"
+  forcedJailBail: "Forced Jail Bail ($50)",
+  dealCardsInDecks: "Deal Cards in Classic Decks"
 };
 
 // Helper to get random unused name
@@ -113,6 +116,7 @@ export const Lobby: React.FC<LobbyProps> = ({
   onStartRoomDealMatch
 }) => {
   const [codeCopied, setCodeCopied] = useState(false);
+  const [inviteShared, setInviteShared] = useState(false);
 
   const handleCopyCode = async () => {
     try {
@@ -122,6 +126,37 @@ export const Lobby: React.FC<LobbyProps> = ({
     }
     setCodeCopied(true);
     setTimeout(() => setCodeCopied(false), 2000);
+  };
+
+  // FLEET-24 #9 item 19: share the whole invitation (join link with the
+  // code pre-filled), not just the bare 4-letter code. In the APK this
+  // goes through the Android share sheet via the wrapper bridge.
+  const handleShareInvite = async () => {
+    const link = `https://onepoly.onrender.com/join?code=${roomCode}`;
+    const text = `🎲 Game night — join my 1POLY game! Our room code is ${roomCode} — tap in, enter the code, pick your name + token: ${link}`;
+    audio.playUiClick();
+    if (bridgeShareText(text)) {
+      setInviteShared(true);
+      setTimeout(() => setInviteShared(false), 2000);
+      return;
+    }
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: '🎲 1POLY Game Night', text, url: link });
+        setInviteShared(true);
+        setTimeout(() => setInviteShared(false), 2000);
+        return;
+      }
+    } catch {
+      // share sheet dismissed — fall through to clipboard
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setInviteShared(true);
+      setTimeout(() => setInviteShared(false), 2000);
+    } catch {
+      // clipboard unavailable — the code is big on screen to read aloud
+    }
   };
   // Nobody is pre-named: the name field starts blank and every player
   // picks their own name + token (see the self-join panel below).
@@ -337,7 +372,7 @@ export const Lobby: React.FC<LobbyProps> = ({
   const scrollToJoin = () => document.getElementById('self-join-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen space-y-6 md:space-y-8 p-4 md:p-8 overflow-y-auto pb-20">
+    <div className={`flex flex-col items-center justify-center min-h-screen space-y-6 md:space-y-8 p-4 md:p-8 overflow-y-auto ${roomCode ? 'pb-48' : 'pb-20'}`}>
       {/* Top Rules Shortcut Bar */}
       <div className="w-full max-w-2xl flex items-center justify-between px-2">
         <div className="flex items-center gap-2">
@@ -359,16 +394,16 @@ export const Lobby: React.FC<LobbyProps> = ({
         id="lobby-main-title" 
         className="relative text-4xl sm:text-6xl md:text-7xl font-black fx-shimmer-text drop-shadow-[0_4px_12px_rgba(217,70,239,0.35)] tracking-wider sm:tracking-widest uppercase text-center max-w-full break-words flex items-center justify-center gap-3 sm:gap-4 py-1"
       >
-        <motion.span 
-          animate={{ 
+        <motion.span
+          animate={{
             y: [0, -12, 0],
             rotate: [0, -8, 8, 0]
           }}
           transition={{ duration: 0.9, repeat: Infinity, ease: "easeInOut" }}
-          className="inline-block text-3xl sm:text-5xl md:text-6xl -scale-x-100 origin-bottom select-none filter drop-shadow-md"
+          className="inline-block origin-bottom select-none filter drop-shadow-md"
         >
-          🏃🏾‍♂️
-        </motion.span> 
+          <img src="/icon-512.png" alt="1poly logo" className="w-10 h-10 sm:w-14 sm:h-14 md:w-16 md:h-16 rounded-2xl shadow-lg" />
+        </motion.span>
         <span className="font-extrabold tracking-tight sm:tracking-normal drop-shadow-sm">
           1poly
         </span>
@@ -439,6 +474,12 @@ export const Lobby: React.FC<LobbyProps> = ({
                 >
                   {codeCopied ? '✓ Copied!' : '📋 Copy'}
                 </button>
+                <button
+                  onClick={handleShareInvite}
+                  className="px-3 py-1.5 bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold rounded-lg border border-blue-500 transition-all cursor-pointer"
+                >
+                  {inviteShared ? '✓ Invite sent!' : '🔗 Share invite'}
+                </button>
               </div>
             </div>
             <div className="flex flex-col items-center sm:items-end gap-2">
@@ -485,7 +526,7 @@ export const Lobby: React.FC<LobbyProps> = ({
         <div className="w-full max-w-2xl flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold">
           <span className="px-2.5 py-1 rounded-full bg-slate-800/90 border border-slate-600 text-slate-200">✅ 1. In the room</span>
           <span key={myPlayer ? 'joined' : 'not-joined'} className={`px-2.5 py-1 rounded-full border fx-check-pop ${myPlayer ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300' : 'bg-amber-950/70 border-amber-600 text-amber-300'}`}>{myPlayer ? `✅ 2. In the game as ${myPlayer.name}` : '👉 2. Join the game below'}</span>
-          <span key={gameState.players.length >= 2 ? 'ready' : 'waiting'} className={`px-2.5 py-1 rounded-full border fx-check-pop ${gameState.players.length >= 2 ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300' : 'bg-slate-800/90 border-slate-600 text-slate-300'}`}>{gameState.players.length >= 2 ? '✅' : '⏳'} 3. {gameState.players.length}/2 players in{gameState.players.length < 2 && (<span className="fx-dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>)}</span>
+          <span key={gameState.players.length >= 2 ? 'ready' : 'waiting'} className={`px-2.5 py-1 rounded-full border text-center fx-check-pop ${gameState.players.length >= 2 ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300' : 'bg-slate-800/90 border-slate-600 text-slate-300'}`}>{gameState.players.length >= 2 ? '✅' : '⏳'} 3. {gameState.players.length}/2 players in the game{gameState.players.length < 2 ? ' — waiting for players to join' : ''}</span>
         </div>
       )}
 
@@ -747,7 +788,7 @@ export const Lobby: React.FC<LobbyProps> = ({
         {/* Delete Confirmation Modal Dialog */}
         <AnimatePresence>
           {playerToDelete && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
               <motion.div
                 initial={{ opacity: 0, scale: 0.9, y: 10 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -873,10 +914,12 @@ export const Lobby: React.FC<LobbyProps> = ({
              <span className="text-yellow-500">⚙️</span> Custom House Rules (Classic 1poly)
              {!isHost && <span className="text-slate-500 normal-case tracking-normal">(set by the host)</span>}
            </h3>
-           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4 max-h-64 overflow-y-auto custom-scrollbar pr-2 pb-2">
+           {/* FLEET-24 #9 item 14: the rules flow in the page — no nested
+               inner scroll box inside the page scroll. */}
+           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4 pb-2">
              {Object.entries(RULE_LABELS).map(([key, label]) => {
                const ruleKey = key as keyof HouseRules;
-               const isChecked = gameState.houseRules[ruleKey];
+               const isChecked = !!gameState.houseRules[ruleKey];
                return (
                  <label 
                    key={key} 
@@ -910,6 +953,29 @@ export const Lobby: React.FC<LobbyProps> = ({
                  </label>
                );
              })}
+           </div>
+
+           {/* Turn timer (FLEET-24 #9 item 1): OFF by default — an expired
+               timer only ends the turn / auto-rolls dice; it can never buy,
+               decline, or spend a get-out-of-jail card for a human. */}
+           <div className="mt-4 flex flex-col sm:flex-row sm:items-center gap-2 bg-slate-800/50 border border-slate-700/60 rounded-xl px-3 py-2.5">
+             <label htmlFor="turn-timer-select" className="text-xs md:text-sm font-bold text-white flex items-center gap-1.5">
+               ⏱️ Turn Timer
+               <span className="font-normal text-slate-400 text-[10px] md:text-xs">
+                 (idle turns only — never buys or decides for you)
+               </span>
+             </label>
+             <select
+               id="turn-timer-select"
+               value={gameState.houseRules.turnTimerSeconds ?? 0}
+               onChange={(e) => onUpdateRules({ turnTimerSeconds: parseInt(e.target.value, 10) })}
+               className="sm:ml-auto bg-slate-900 border border-slate-600 text-white text-xs md:text-sm font-bold rounded-lg px-2.5 py-1.5 cursor-pointer"
+             >
+               <option value={0}>Off (recommended)</option>
+               <option value={60}>60 seconds</option>
+               <option value={90}>90 seconds</option>
+               <option value={120}>2 minutes</option>
+             </select>
            </div>
         </div>
 

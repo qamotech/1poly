@@ -28,6 +28,8 @@ export const RULES_PRESETS: RulesPreset[] = [
       mercyRule: false,
       rentControl: false,
       forcedJailBail: false,
+      dealCardsInDecks: false,
+      turnTimerSeconds: 0,
     }
   },
   {
@@ -49,6 +51,8 @@ export const RULES_PRESETS: RulesPreset[] = [
       mercyRule: false,
       rentControl: false,
       forcedJailBail: false,
+      dealCardsInDecks: false,
+      turnTimerSeconds: 0,
     }
   },
   {
@@ -70,6 +74,8 @@ export const RULES_PRESETS: RulesPreset[] = [
       mercyRule: false,
       rentControl: false,
       forcedJailBail: false,
+      dealCardsInDecks: true,
+      turnTimerSeconds: 0,
     }
   },
   {
@@ -91,6 +97,8 @@ export const RULES_PRESETS: RulesPreset[] = [
       mercyRule: true,
       rentControl: false,
       forcedJailBail: true,
+      dealCardsInDecks: true,
+      turnTimerSeconds: 60,
     }
   },
   {
@@ -112,6 +120,8 @@ export const RULES_PRESETS: RulesPreset[] = [
       mercyRule: false,
       rentControl: false,
       forcedJailBail: true,
+      dealCardsInDecks: false,
+      turnTimerSeconds: 0,
     }
   }
 ];

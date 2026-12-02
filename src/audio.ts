@@ -98,6 +98,12 @@ class SoundEngine {
       this.masterGain.connect(this.compressor);
       this.compressor.connect(this.ctx.destination);
 
+      // Background-music bus (FLEET-24 #9 item 21) — routed through the
+      // master gain so the global mute/volume always govern it too.
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = this._musicMuted ? 0 : 0.16;
+      this.musicGain.connect(this.masterGain);
+
       this.preloadPromise = this.preloadAssets();
     } catch (e) {
       console.warn('[SoundEngine] AudioContext initialization failed', e);
@@ -1030,6 +1036,153 @@ class SoundEngine {
 
   playExplosion(panX = 0) {
     this.playBankrupt(panX);
+  }
+
+  // ---------------------------------------------------------------------
+  // Background music (FLEET-24 #9 item 21) — two generative WebAudio
+  // loops, zero audio files: a mellow board groove and a brighter cards
+  // groove, cross-switched by game context. Scheduled with a lookahead
+  // timer; the music bus hangs off the master gain, so the global mute
+  // silences music too. Music has its OWN remembered mute as well.
+  // ---------------------------------------------------------------------
+  private musicGain: GainNode | null = null;
+  private musicMode: 'board' | 'cards' | null = null;
+  private musicTimer: number | null = null;
+  private musicBar = 0;
+  private musicNextTime = 0;
+  private _musicMuted = (() => {
+    try {
+      return localStorage.getItem('1poly-music-muted') === '1';
+    } catch {
+      return false;
+    }
+  })();
+
+  setMusicMode(mode: 'board' | 'cards' | null) {
+    this.musicMode = mode;
+  }
+
+  isMusicMuted(): boolean {
+    return this._musicMuted;
+  }
+
+  setMusicMuted(muted: boolean) {
+    this._musicMuted = muted;
+    try {
+      localStorage.setItem('1poly-music-muted', muted ? '1' : '0');
+    } catch {
+      // storage unavailable — applies this session only
+    }
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(muted ? 0 : 0.16, this.ctx.currentTime, 0.1);
+    }
+  }
+
+  startMusic() {
+    this.initSync();
+    this.resume();
+    if (!this.ctx || this.musicTimer !== null) return;
+    this.musicNextTime = this.ctx.currentTime + 0.1;
+    this.musicBar = 0;
+    const tick = () => {
+      if (!this.ctx || !this.musicGain) return;
+      while (this.musicNextTime < this.ctx.currentTime + 0.6) {
+        if (this.musicMode) {
+          this.scheduleMusicBar(this.musicMode, this.musicBar, this.musicNextTime);
+          this.musicNextTime += this.musicBarSeconds(this.musicMode);
+          this.musicBar += 1;
+        } else {
+          this.musicNextTime = this.ctx.currentTime + 0.1;
+        }
+      }
+    };
+    tick();
+    this.musicTimer = window.setInterval(tick, 240);
+  }
+
+  private musicBarSeconds(mode: 'board' | 'cards'): number {
+    return (60 / (mode === 'board' ? 72 : 96)) * 4;
+  }
+
+  private scheduleMusicBar(mode: 'board' | 'cards', bar: number, t: number) {
+    if (!this.ctx || !this.musicGain) return;
+    const mf = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+    const barLen = this.musicBarSeconds(mode);
+    if (mode === 'board') {
+      // Am7 — Fmaj7 — Cmaj7 — G6, warm pads + soft bass + sparse plucks
+      const chords = [
+        { bass: 33, tones: [57, 60, 64, 67] },
+        { bass: 29, tones: [53, 57, 60, 65] },
+        { bass: 36, tones: [48, 52, 55, 59] },
+        { bass: 31, tones: [55, 59, 62, 67] },
+      ];
+      const ch = chords[bar % chords.length];
+      ch.tones.forEach((m) => {
+        const osc = this.ctx!.createOscillator();
+        const g = this.ctx!.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = mf(m);
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(0.05, t + 0.5);
+        g.gain.setValueAtTime(0.05, t + barLen - 0.5);
+        g.gain.linearRampToValueAtTime(0, t + barLen);
+        osc.connect(g); g.connect(this.musicGain!);
+        osc.start(t); osc.stop(t + barLen + 0.05);
+      });
+      const bass = this.ctx.createOscillator();
+      const bg = this.ctx.createGain();
+      bass.type = 'sine';
+      bass.frequency.value = mf(ch.bass + 12);
+      bg.gain.setValueAtTime(0.14, t);
+      bg.gain.exponentialRampToValueAtTime(0.001, t + barLen * 0.9);
+      bass.connect(bg); bg.connect(this.musicGain);
+      bass.start(t); bass.stop(t + barLen);
+      [0, 2].forEach((beat, i) => {
+        const note = ch.tones[(bar + i) % ch.tones.length] + 12;
+        const o = this.ctx!.createOscillator();
+        const og = this.ctx!.createGain();
+        const at = t + beat * (barLen / 4);
+        o.type = 'sine';
+        o.frequency.value = mf(note);
+        og.gain.setValueAtTime(0.07, at);
+        og.gain.exponentialRampToValueAtTime(0.001, at + 0.5);
+        o.connect(og); og.connect(this.musicGain!);
+        o.start(at); o.stop(at + 0.55);
+      });
+    } else {
+      // C — G — Am — F, bright plucked arpeggio + walking bass
+      const chords = [
+        { bass: 36, tones: [60, 64, 67] },
+        { bass: 31, tones: [59, 62, 67] },
+        { bass: 33, tones: [57, 60, 64] },
+        { bass: 29, tones: [53, 57, 60] },
+      ];
+      const ch = chords[bar % chords.length];
+      const eighth = barLen / 8;
+      for (let i = 0; i < 8; i++) {
+        const note = ch.tones[i % ch.tones.length] + (i >= 4 ? 12 : 0);
+        const o = this.ctx.createOscillator();
+        const og = this.ctx.createGain();
+        const at = t + i * eighth;
+        o.type = 'triangle';
+        o.frequency.value = mf(note);
+        og.gain.setValueAtTime(0.09, at);
+        og.gain.exponentialRampToValueAtTime(0.001, at + eighth * 1.8);
+        o.connect(og); og.connect(this.musicGain);
+        o.start(at); o.stop(at + eighth * 2);
+      }
+      [0, 2].forEach((beat) => {
+        const b = this.ctx!.createOscillator();
+        const bg2 = this.ctx!.createGain();
+        const at = t + beat * (barLen / 4);
+        b.type = 'sine';
+        b.frequency.value = mf(ch.bass + 12);
+        bg2.gain.setValueAtTime(0.13, at);
+        bg2.gain.exponentialRampToValueAtTime(0.001, at + barLen / 4);
+        b.connect(bg2); bg2.connect(this.musicGain!);
+        b.start(at); b.stop(at + barLen / 4);
+      });
+    }
   }
 }
 

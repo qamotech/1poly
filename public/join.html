@@ -145,6 +145,8 @@
       t.className = "tile"; t.textContent = ch; tiles.appendChild(t);
     });
     document.getElementById("playBtn").textContent = "▶ Enter the Lobby — join " + code;
+    // Land INSIDE the room: the app reads ?code= on load and joins directly.
+    document.getElementById("playBtn").href = GAME + "?code=" + code;
     shareText = "🎲 Game night — join my 1POLY game! Our room code is " + code + " — tap in, enter the code, pick your name + token: " + INVITE + "?code=" + code;
   }
 

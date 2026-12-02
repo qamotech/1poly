@@ -360,9 +360,73 @@ export const Board: React.FC<BoardProps> = ({ gameState, onRoll, onEndTurn, onBu
   };
 
   return (
-    // Outer responsive container
-    <div 
-      ref={containerRef} 
+    // Wrapper column: zoom toolbar row + the square board. FLEET-24 #9
+    // item 6: the zoom toolbar used to float ON TOP of the board's corner
+    // tiles — it now lives in its own row above the board surface.
+    <div className="w-full flex flex-col items-center">
+      {/* Zoom Toolbar Row (off the playing surface) */}
+      <div className="w-full max-w-[800px] flex items-center justify-between gap-2 pb-1.5 px-0.5">
+        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 select-none">
+          🗺️ Board {gameState.pot > 0 && gameState.houseRules.freeParkingJackpot ? `· 🚗 Pot $${gameState.pot}` : ''}
+        </span>
+        <div
+          id="board-zoom-toolbar"
+          className="flex items-center gap-1 p-1 bg-slate-900/90 hover:bg-slate-900 rounded-xl border border-slate-700/80 shadow-xl transition-all select-none"
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+        >
+          <button
+            id="board-zoom-out-btn"
+            type="button"
+            onClick={handleZoomOut}
+            disabled={zoomMultiplier <= 0.75}
+            title="Zoom Out (-)"
+            aria-label="Zoom Out"
+            className="p-1.5 sm:p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-slate-300 transition-colors flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+          >
+            <ZoomOut size={15} className="fx-zoom-icon" />
+          </button>
+
+          <span
+            id="board-zoom-indicator"
+            title="Current Zoom Level"
+            className="px-1.5 py-0.5 text-[11px] sm:text-xs font-mono font-bold text-emerald-400 bg-slate-950/60 rounded border border-slate-800 min-w-[40px] text-center select-none fx-zoom-glow"
+          >
+            {Math.round(zoomMultiplier * 100)}%
+          </span>
+
+          <button
+            id="board-zoom-in-btn"
+            type="button"
+            onClick={handleZoomIn}
+            disabled={zoomMultiplier >= 2.0}
+            title="Zoom In (+)"
+            aria-label="Zoom In"
+            className="p-1.5 sm:p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-slate-300 transition-colors flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+          >
+            <ZoomIn size={15} className="fx-zoom-icon" style={{ animationDelay: '0.4s' }} />
+          </button>
+
+          <div className="w-px h-4 bg-slate-700/80 mx-0.5" />
+
+          <button
+            id="board-reset-view-btn"
+            type="button"
+            onClick={handleResetView}
+            title="Reset View (100% Zoom & Centered)"
+            aria-label="Reset View"
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold text-slate-200 hover:text-white bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 transition-colors cursor-pointer active:scale-95"
+          >
+            <RotateCcw size={12} className={zoomMultiplier !== 1 || panOffset.x !== 0 || panOffset.y !== 0 ? 'text-amber-400 fx-reset-spin' : 'text-slate-400'} />
+            <span className="hidden xs:inline fx-reset-label">Reset View</span>
+          </button>
+        </div>
+      </div>
+
+    {/* Square board container */}
+    <div
+      ref={containerRef}
       className={`w-full aspect-square max-w-[800px] mx-auto relative rounded-xl shadow-2xl bg-[#cde6d0] overflow-hidden transition-transform duration-200 ease-out select-none ${
         zoomMultiplier > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''
       }`}
@@ -370,60 +434,6 @@ export const Board: React.FC<BoardProps> = ({ gameState, onRoll, onEndTurn, onBu
       onMouseLeave={handleMouseLeave}
       style={{ transform: `perspective(1000px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)` }}
     >
-      {/* Floating Secondary Navigation & Quick Zoom Toolbar */}
-      <div
-        id="board-zoom-toolbar"
-        className="absolute top-2 right-2 sm:top-3 sm:right-3 z-30 flex items-center gap-1 p-1 bg-slate-900/90 hover:bg-slate-900 backdrop-blur-md rounded-xl border border-slate-700/80 shadow-xl transition-all select-none"
-        onClick={(e) => e.stopPropagation()}
-        onMouseDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-      >
-        <button
-          id="board-zoom-out-btn"
-          type="button"
-          onClick={handleZoomOut}
-          disabled={zoomMultiplier <= 0.75}
-          title="Zoom Out (-)"
-          aria-label="Zoom Out"
-          className="p-1.5 sm:p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-slate-300 transition-colors flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
-        >
-          <ZoomOut size={15} className="fx-zoom-icon" />
-        </button>
-
-        <span
-          id="board-zoom-indicator"
-          title="Current Zoom Level"
-          className="px-1.5 py-0.5 text-[11px] sm:text-xs font-mono font-bold text-emerald-400 bg-slate-950/60 rounded border border-slate-800 min-w-[40px] text-center select-none fx-zoom-glow"
-        >
-          {Math.round(zoomMultiplier * 100)}%
-        </span>
-
-        <button
-          id="board-zoom-in-btn"
-          type="button"
-          onClick={handleZoomIn}
-          disabled={zoomMultiplier >= 2.0}
-          title="Zoom In (+)"
-          aria-label="Zoom In"
-          className="p-1.5 sm:p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-slate-300 transition-colors flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
-        >
-          <ZoomIn size={15} className="fx-zoom-icon" style={{ animationDelay: '0.4s' }} />
-        </button>
-
-        <div className="w-px h-4 bg-slate-700/80 mx-0.5" />
-
-        <button
-          id="board-reset-view-btn"
-          type="button"
-          onClick={handleResetView}
-          title="Reset View (100% Zoom & Centered)"
-          aria-label="Reset View"
-          className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold text-slate-200 hover:text-white bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 transition-colors cursor-pointer active:scale-95"
-        >
-          <RotateCcw size={12} className={zoomMultiplier !== 1 || panOffset.x !== 0 || panOffset.y !== 0 ? 'text-amber-400 fx-reset-spin' : 'text-slate-400'} />
-          <span className="hidden xs:inline fx-reset-label">Reset View</span>
-        </button>
-      </div>
 
       {/* Inner fixed-size scaling board. This guarantees no text wrapping/jumbling on mobile. */}
       <div 
@@ -853,7 +863,7 @@ export const Board: React.FC<BoardProps> = ({ gameState, onRoll, onEndTurn, onBu
       <AnimatePresence>
         {selectedSpaceId && (
           <div 
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md" 
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80"
             onClick={() => setSelectedSpaceId(null)}
           >
             <motion.div
@@ -937,6 +947,7 @@ export const Board: React.FC<BoardProps> = ({ gameState, onRoll, onEndTurn, onBu
           </div>
         )}
       </AnimatePresence>
+    </div>
     </div>
   );
 };

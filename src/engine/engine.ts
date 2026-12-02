@@ -17,6 +17,8 @@ export const DEFAULT_RULES: HouseRules = {
   mercyRule: false,
   rentControl: false,
   forcedJailBail: false,
+  dealCardsInDecks: false,
+  turnTimerSeconds: 0,
 };
 
 export const calculatePlayerNetWorth = (player: Player, propertyStates: Record<string, PropertyState>): number => {
@@ -80,13 +82,20 @@ export const applyHouseRulesPreset = (state: GameState, presetId: string): GameS
   };
 };
 
+// FLEET-24 #9 item 22: build the Classic decks honoring the "Deal cards in
+// Classic decks" house rule — Deal-mechanic cards (steal / forced trade /
+// double rent) are only shuffled in when the host opted in.
+export const buildDecks = (rules: HouseRules) => ({
+  chanceDeck: shuffleDeck(CHANCE_DECK.filter(c => rules.dealCardsInDecks || !c.isDealMechanic)),
+  communityChestDeck: shuffleDeck(COMMUNITY_CHEST_DECK.filter(c => rules.dealCardsInDecks || !c.isDealMechanic)),
+});
+
 export const createInitialGameState = (): GameState => ({
   players: [],
   currentPlayerIndex: 0,
   phase: GamePhase.LOBBY,
   propertyStates: generateInitialPropertyStates(),
-  chanceDeck: shuffleDeck(CHANCE_DECK),
-  communityChestDeck: shuffleDeck(COMMUNITY_CHEST_DECK),
+  ...buildDecks(DEFAULT_RULES),
   turnCount: 0,
   pot: 0,
   houseRules: DEFAULT_RULES,
@@ -291,9 +300,12 @@ export const removePlayer = (state: GameState, playerId: string): GameState => {
 export const startGame = (state: GameState): GameState => {
   if (state.players.length < 2) return state;
   const startCash = state.houseRules.highRollerStart ? 2500 : 1500;
-  return { 
-    ...state, 
-    phase: GamePhase.TURN_START, 
+  return {
+    ...state,
+    // Rebuild the decks at start so the lobby's final rule choices (notably
+    // "Deal cards in Classic decks") are what actually get dealt.
+    ...buildDecks(state.houseRules),
+    phase: GamePhase.TURN_START,
     players: state.players.map(p => ({ ...p, money: startCash })),
     logs: [...state.logs, `The game has started! ${state.players.length} players start with $${startCash}.`] 
   };
@@ -473,12 +485,14 @@ const handleSpaceLanding = (state: GameState, playerId: string, diceTotal: numbe
   }
 
   if (space.type === SpaceType.FREE_PARKING) {
-    if (pot > 0) {
+    if (state.houseRules.freeParkingJackpot && pot > 0) {
       p.money += pot;
       logs.push(`${p.name} landed on Free Parking and collected the $${pot} Pot!`);
       pot = 0;
-    } else {
+    } else if (state.houseRules.freeParkingJackpot) {
       logs.push(`${p.name} landed on Free Parking. The Pot is empty.`);
+    } else {
+      logs.push(`${p.name} landed on Free Parking.`);
     }
   }
 
@@ -573,8 +587,15 @@ const processCard = (state: GameState, card: ActionCard, playerId: string): Game
     case CardActionType.PAY_MONEY:
       if (card.value) {
         p.money -= card.value;
-        pot += card.value;
-        logs.push(`${p.name} paid $${card.value} (added to Free Parking Pot).`);
+        // FLEET-24 #9 item 17: the Free Parking pot only exists when the
+        // house rule is ON — otherwise the fine goes to the bank and the
+        // log must say so (previously the pot grew silently either way).
+        if (state.houseRules.freeParkingJackpot) {
+          pot += card.value;
+          logs.push(`${p.name} paid $${card.value} (added to Free Parking Pot).`);
+        } else {
+          logs.push(`${p.name} paid $${card.value}.`);
+        }
       }
       players[pIndex] = p;
       return { ...state, players, logs, pot };

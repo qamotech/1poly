@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isApkShell } from '../back';
 
 // Floating PWA install button. When the browser offers a real install
 // prompt (beforeinstallprompt) the tap fires it directly. Where no prompt
@@ -105,6 +106,9 @@ export function InstallButton() {
   }, []);
 
   if (installed || dismissed) return null;
+  // FLEET-24 #9 item 9: inside the Android app there is nothing to
+  // "install" — never offer the PWA prompt there.
+  if (isApkShell()) return null;
 
   const handleClick = async () => {
     if (deferred) {
@@ -139,7 +143,7 @@ export function InstallButton() {
         </button>
       </div>
       {showGuide && (
-        <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowGuide(false)}>
+        <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-4 bg-black/60" onClick={() => setShowGuide(false)}>
           <div
             className="w-full max-w-sm rounded-3xl border-2 border-red-500/50 bg-slate-900 px-5 py-5 text-slate-100 shadow-2xl fx-modal-pop"
             onClick={(e) => e.stopPropagation()}

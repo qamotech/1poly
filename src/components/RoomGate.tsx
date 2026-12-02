@@ -16,6 +16,9 @@ interface RoomGateProps {
 export const RoomGate: React.FC<RoomGateProps> = ({ onCreate, onJoin, onPlayCards, error }) => {
   const [code, setCode] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+  const [showHostHint, setShowHostHint] = useState(
+    () => localStorage.getItem('1poly-host-hint-dismissed') !== '1'
+  );
 
   const handleJoin = () => {
     audio.playUiClick();
@@ -33,12 +36,34 @@ export const RoomGate: React.FC<RoomGateProps> = ({ onCreate, onJoin, onPlayCard
   return (
     <div className="min-h-screen bg-slate-950 fx-aura-bg fx-view-in text-slate-50 flex flex-col items-center justify-center p-4 space-y-6">
       <h1 className="text-5xl sm:text-6xl font-black fx-shimmer-text tracking-wider uppercase text-center flex items-center gap-3">
-        <span className="text-4xl sm:text-5xl -scale-x-100 inline-block select-none fx-float-bob fx-runner-trail">🏃🏾‍♂️</span>
+        <img src="/icon-512.png" alt="1poly logo" className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl shadow-lg fx-float-bob select-none" />
         1poly
       </h1>
       <p className="text-slate-400 text-sm font-semibold -mt-2 text-center fx-gate-tagline">
         Play together from anywhere — one phone hosts, everyone else joins with a code.
       </p>
+
+      {/* First-host hint (FLEET-24 #9 item 24) — dismissible forever. */}
+      {showHostHint && (
+        <div className="w-full max-w-md bg-blue-950/60 border border-blue-700/50 rounded-2xl px-4 py-3 flex items-start gap-3">
+          <span className="text-xl shrink-0">🎲</span>
+          <p className="flex-1 text-left text-xs text-blue-200 leading-relaxed">
+            <strong className="text-blue-100">New here?</strong> Tap{' '}
+            <strong className="text-blue-100">Create Game</strong> below, share the
+            4-letter code, and everyone joins on their own phone. That's it!
+          </p>
+          <button
+            onClick={() => {
+              localStorage.setItem('1poly-host-hint-dismissed', '1');
+              setShowHostHint(false);
+            }}
+            aria-label="Dismiss the hosting hint"
+            className="shrink-0 text-blue-300 hover:text-white text-lg leading-none px-1 cursor-pointer"
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       <div className="w-full max-w-md space-y-4">
         {/* Create */}
