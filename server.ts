@@ -795,6 +795,20 @@ async function startServer() {
         console.error('deal_action failed', e);
         return;
       }
+      // FLEET-24 #9 item 2: the deal engine returns the SAME state object
+      // for an illegal move — that used to broadcast as a silent nothing.
+      // Name the reason through the same action_denied toast the client
+      // already renders, so a rejected tap is never a dead tap.
+      if (room.deal && room.deal.state === st) {
+        const a = action.type;
+        let msg = "That move isn't legal right now.";
+        if ((a === 'bank' || a === 'property' || a === 'action') && st.playsRemaining <= 0) {
+          msg = 'No plays left — end your turn.';
+        } else if (!isCurrent && a !== 'pay_debt' && a !== 'just_say_no') {
+          msg = 'Wait for your turn.';
+        }
+        deny(socket, msg);
+      }
       sendDealViews(room);
       scheduleDealAI(room);
     });
